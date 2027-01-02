@@ -1,6 +1,17 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 
+export const requireAdmin = (
+  req: Request & { user?: jwt.JwtPayload },
+  res: Response,
+  next: NextFunction
+) => {
+  if (req.user?.role !== "admin") {
+    return res.status(403).json({ success: false, error: "Administrator access required" });
+  }
+  next();
+};
+
 export const protect = (
   req: Request & { user?: any },
   res: Response,

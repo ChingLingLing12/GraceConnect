@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 const houseHoldSchema = new mongoose.Schema({
+    archivedAt: Date,
     guardianFirstName: String,
     guardianLastName: String,
     email: String,

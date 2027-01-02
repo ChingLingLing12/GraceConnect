@@ -7,9 +7,7 @@ const YouthCard: React.FC<YouthCardProps> = ({
   youth,
   onSignIn,
   onSignOut,
-  editMode,
-  setSelected,
-  removeYouth,
+  onRemove,
 }) => {
 
   const latestTime =
@@ -21,7 +19,7 @@ const YouthCard: React.FC<YouthCardProps> = ({
 
   return (
     <Card className="bg-gray-800 text-white">
-      <CardBody className="flex flex-row justify-between items-center p-4">
+      <CardBody className="flex flex-row flex-wrap gap-2 justify-between items-center p-4">
 
         {/* LEFT SIDE */}
         <div className="flex flex-row items-center">
@@ -48,11 +46,21 @@ const YouthCard: React.FC<YouthCardProps> = ({
 
         {/* RIGHT SIDE */}
         <div className="flex flex-row items-center gap-2">
-          {youth.signedIn ? (
+          {onRemove ? (
+            <Button
+              color="danger"
+              variant="flat"
+              className="bg-rose-950/50 text-rose-200"
+              aria-label={`Remove ${youth.firstName} ${youth.lastName}`}
+              onPress={() => onRemove(youth)}
+            >
+              Remove child
+            </Button>
+          ) : youth.signedIn ? (
             <Button
               color="danger"
               className="min-w-[100px]"
-              onClick={() => onSignOut(youth)}
+              onPress={() => onSignOut(youth)}
             >
               Sign Out
             </Button>
@@ -60,22 +68,10 @@ const YouthCard: React.FC<YouthCardProps> = ({
             <Button
               color="success"
               className="min-w-[100px]"
-              onClick={() => onSignIn(youth)}
+              onPress={() => onSignIn(youth)}
             >
               Sign In
             </Button>
-          )}
-
-          {editMode && (
-            <>
-              <Button onPress={() => setSelected(youth)}>Edit</Button>
-              <Button
-                color="danger"
-                onPress={() => removeYouth(youth._id)}
-              >
-                Delete
-              </Button>
-            </>
           )}
         </div>
       </CardBody>

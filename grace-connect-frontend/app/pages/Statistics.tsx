@@ -208,7 +208,7 @@ export default function Statistics({ ministry }: Props) {
 
     const fetchChildren = async () => {
       try {
-        const data = await apiFetch(`${CHILD_URL}?ministry=${ministry}`);
+        const data = await apiFetch(`${CHILD_URL}?ministry=${ministry}&includeArchived=true`);
 
         if (data?.success && Array.isArray(data.children)) {
           const ministryChildren = data.children.filter(

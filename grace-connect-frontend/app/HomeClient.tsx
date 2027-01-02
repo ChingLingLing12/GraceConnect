@@ -48,7 +48,7 @@ export default function HomeClient({ ministry }: Props) {
       default:
         return (
           <ProtectedLayout>
-            <Dashboard ministry={ministry}/>
+            <Dashboard key={ministry} ministry={ministry} />
           </ProtectedLayout>
         );
     }

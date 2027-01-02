@@ -1,5 +1,8 @@
 import mongoose from "mongoose";
 import childSchema from "../models/childModel";
+import houseHoldSchema from "../models/houseHoldModel";
+
+const HouseHold = mongoose.models.HouseHold || mongoose.model("HouseHold", houseHoldSchema);
 
 const Child =
   mongoose.models.Child ||
@@ -77,7 +80,9 @@ export const childController = {
     try {
       const { ministry } = req.query;
 
-      const filter: any = {};
+      // Existing registrations have no archivedAt field. Statistics also needs past attendees.
+      const includeArchived = req.user?.role === "admin" && req.query.includeArchived === "true";
+      const filter: any = includeArchived ? {} : { archivedAt: null };
       if (ministry && ["youth", "sundayschool"].includes(ministry)) {
         filter.ministry = ministry;
       }
@@ -109,7 +114,7 @@ export const childController = {
     try {
       const { _id } = req.params;
 
-      const child = await Child.findById(_id).populate("records").lean();
+      const child = await Child.findOne({ _id, archivedAt: null }).populate("records").lean();
 
       if (!child) {
         return res.status(404).json({
@@ -176,7 +181,7 @@ export const childController = {
         };
       }
 
-      const updatedChild = await Child.findByIdAndUpdate(_id, updateQuery, {
+      const updatedChild = await Child.findOneAndUpdate({ _id, archivedAt: null }, updateQuery, {
         new: true,
       })
         .populate("records")
@@ -211,22 +216,26 @@ export const childController = {
   // DELETE CHILD
   deleteChild: async (req: any, res: any) => {
     try {
-      const { _id } = req.params;
-
-      const deletedChild = await Child.findByIdAndDelete(_id);
-
-      if (!deletedChild) {
-        return res.status(404).json({
-          success: false,
-          error: "Child not found",
-        });
+      const { _id, ministry } = req.params;
+      if (!mongoose.isObjectIdOrHexString(_id) || !["youth", "sundayschool"].includes(ministry)) {
+        return res.status(400).json({ success: false, error: "Invalid child ID or ministry" });
       }
 
-      res.status(200).json({
-        success: true,
-        message: "Child deleted",
-        _id,
+      const result = await mongoose.connection.transaction(async (session) => {
+        const child = await Child.findOne({ _id, ministry, archivedAt: null }).session(session);
+        if (!child) return { status: 404, error: "Child not found" };
+        if (child.signedIn) return { status: 409, error: "Sign this child out before removing them." };
+
+        child.archivedAt = new Date();
+        await child.save({ session });
+        await HouseHold.updateMany(
+          { children: _id, archivedAt: null },
+          { $pull: { children: _id } },
+          { session }
+        );
       });
+      if (result) return res.status(result.status).json({ success: false, error: result.error });
+      return res.json({ success: true, _id });
     } catch (error) {
       console.error("Error deleting child:", error);
       res.status(500).json({

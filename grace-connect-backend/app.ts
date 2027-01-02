@@ -3,13 +3,11 @@ import logController from "./controllers/logController";
 import childController from "./controllers/childController";
 import houseHoldController from "./controllers/houseHoldController";
 import authRoutes from "./routes/authRoutes";
-import { protect } from "./middleware/authMiddleware";
+import { protect, requireAdmin } from "./middleware/authMiddleware";
 import 'dotenv/config';
 import cors from 'cors';
-import { Request, Response } from "express";
-
-const express = require('express');
-const app = express();
+import express from "express";
+export const app = express();
 const port = process.env.PORT || 5000;
 
 // CORS configuration
@@ -26,17 +24,9 @@ app.use(cors({
 app.options(/.*/, cors());
 app.use(express.json());
 
-mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/graceconnect').then(() => {
-}).then(() => {
-    console.log('Connected to MongoDB');
-}).catch((error) => {
-    console.error('MongoDB connection error:', error);
-});
-
 // Routes
 app.use("/api/auth", authRoutes);
 app.post('/api/sundayschool', childController.createChild);
-app.get ('/api/log', logController.getLogs);
 app.post('/api/youth', childController.createChild);
 app.put('/api/sundayschool/:_id', childController.editChild);
 app.put('/api/youth/:_id', childController.editChild);
@@ -46,19 +36,24 @@ app.put('/api/household/:_id', houseHoldController.editHouseHold);
 
 app.use(protect); // everything below requires login
 
+app.get('/api/log', logController.getLogs);
 app.get('/api/youth/household', houseHoldController.getHouseHolds);
 app.get('/api/sundayschool/household', houseHoldController.getHouseHolds);
-app.delete('/api/household/:_id', houseHoldController.deleteHouseHold);
+app.delete('/api/household/:_id', requireAdmin, houseHoldController.deleteHouseHold);
 
 app.post("/api/log/signin", logController.signIn);
 app.put("/api/log/signout", logController.signOut);
 app.get('/api/youth', childController.getChildren);
 app.get('/api/sundayschool', childController.getChildren);
-app.delete('/api/youth/:_id', childController.deleteChild);
-app.delete('/api/sundayschool/:_id', childController.deleteChild);
+app.delete('/api/:ministry/:_id', requireAdmin, childController.deleteChild);
 app.get("/api/youth/:_id", childController.getChildById);
 app.get("/api/sundayschool/:_id", childController.getChildById);
 
-app.listen(port, () => {
-    console.log(`Server listening at ${port}`);
-});
+if (require.main === module) {
+  mongoose.connect(process.env.MONGO_URI || 'mongodb://localhost:27017/graceconnect').then(() => {
+    app.listen(port, () => console.log(`Server listening at ${port}`));
+  }).catch((error) => {
+    console.error('MongoDB connection error:', error);
+    process.exitCode = 1;
+  });
+}

@@ -1,344 +1,216 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Input, Button } from "@heroui/react";
-import { HouseHold, Youth, sampleYouth } from "../models";
-import Allview from "../components/Views/AllView";
-import Cellview from "../components/Views/CellView";
+import { HouseHold, Youth } from "../models";
+import AllView from "../components/Views/AllView";
+import CellView from "../components/Views/CellView";
 import HouseHoldView from "../components/Views/HouseHoldView";
+import RemovalDialog, { Removal } from "../components/RemovalDialog";
 import { apiFetch } from "../context/api";
+import { useAuth } from "../context/AuthContext";
 
 type Props = {
   ministry: "youth" | "sundayschool" | null;
 };
 
-export default function Dashboard({ ministry }: Props) {
-  const BASE_MINISTRY_URL = ministry ? `/api/${ministry}` : "";
-  const YOUTH_URL = BASE_MINISTRY_URL;
-  const HOUSEHOLD_URL = `${BASE_MINISTRY_URL}/household`;
-
-  const [searchTerm, setSearchTerm] = useState("");
-  const [youths, setYouths] = useState<Youth[]>(sampleYouth);
-  const [households, setHouseholds] = useState<HouseHold[]>([]);
-  const [newYouths, setNewYouths] = useState<Omit<Youth, "_id">[]>([
-    { firstName: "", lastName: "", age: 0, signedIn: false },
-  ]);
-  const [editMode, setEditMode] = useState(false);
-  const [selectedHousehold, setSelectedHousehold] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"default" | "cell" | "houseHold">(
-    "default"
+function belongsTo(family: HouseHold, youth: Youth) {
+  return family.children.some((child) =>
+    (typeof child === "string" ? child : child._id) === youth._id
   );
-  const [filterMode, setFilterMode] = useState<
-    "default" | "signedIn" | "signedOut"
-  >("default");
+}
 
-  const fetchYouths = async () => {
-    if (!ministry) {
-      setYouths([]);
-      return;
-    }
+export default function Dashboard({ ministry }: Props) {
+  const { isAdmin } = useAuth();
+  const [searchTerm, setSearchTerm] = useState("");
+  const [youths, setYouths] = useState<Youth[]>([]);
+  const [households, setHouseholds] = useState<HouseHold[]>([]);
+  const [manageMode, setManageMode] = useState(false);
+  const [target, setTarget] = useState<Removal | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [viewMode, setViewMode] = useState<"default" | "cell" | "houseHold">("default");
+  const [filterMode, setFilterMode] = useState<"default" | "signedIn" | "signedOut">("default");
+  const managing = isAdmin && manageMode;
 
-    try {
-      const data = await apiFetch(YOUTH_URL);
-
-      const children: Youth[] =
-        data.success && Array.isArray(data.children)
-          ? data.children.filter((child: Youth) => child.ministry === ministry)
-          : [];
-
-      setYouths(children);
-    } catch (error) {
-      console.error("Error fetching youths:", error);
-      setYouths([]);
-    }
-  };
-
-  const fetchHouseholds = async () => {
-    if (!ministry) {
-      setHouseholds([]);
-      return;
-    }
-
-    try {
-      const data = await apiFetch(`${HOUSEHOLD_URL}?ministry=${ministry}`);
-      setHouseholds(
-        Array.isArray(data)
-          ? data
-          : data.households || data.houseHolds || []
-      );
-    } catch (error) {
-      console.error("Error fetching households:", error);
-      setHouseholds([]);
-    }
-  };
-
-  const createYouth = async (youth: Omit<Youth, "_id">) => {
-    const data = await apiFetch(YOUTH_URL, {
-      method: "POST",
-      body: JSON.stringify(youth),
-    });
-
-    if (!data.success) throw new Error("Failed to create youth");
-
-    return data.child._id;
-  };
-
-  const editHousehold = async (_id: string, updates: Partial<HouseHold>) => {
-    try {
-      await apiFetch(`${HOUSEHOLD_URL}/${_id}`, {
-        method: "PUT",
-        body: JSON.stringify(updates),
-      });
-    } catch (error) {
-      console.error("Error updating household:", error);
-    }
-  };
-
-  const handleSignIn = async (youth: Youth) => {
-    if (!youth._id) return;
-
-    try {
-      const data = await apiFetch("/api/log/signin", {
-        method: "POST",
-        body: JSON.stringify({ childId: youth._id }),
-      });
-
-      if (!data.success) throw new Error(data.error || "Failed to sign in");
-
-      setYouths((prev) =>
-        prev.map((y) =>
-          y._id === youth._id ? { ...y, signedIn: true } : y
-        )
-      );
-
-      await fetchYouths();
-    } catch (error) {
-      console.error("Error signing in:", error);
-      alert(error instanceof Error ? error.message : "Failed to sign in");
-    }
-  };
-
-  const handleSignOut = async (youth: Youth) => {
-    if (!youth._id) return;
-
-    try {
-      const data = await apiFetch("/api/log/signout", {
-        method: "PUT",
-        body: JSON.stringify({ childId: youth._id }),
-      });
-
-      if (!data.success) throw new Error(data.error || "Failed to sign out");
-
-      setYouths((prev) =>
-        prev.map((y) =>
-          y._id === youth._id ? { ...y, signedIn: false } : y
-        )
-      );
-
-      await fetchYouths();
-    } catch (error) {
-      console.error("Error signing out:", error);
-      alert(error instanceof Error ? error.message : "Failed to sign out");
-    }
-  };
-
-  const handleSubmit = async (
-    houseHoldID: string,
-    e: React.FormEvent<HTMLFormElement>
-  ) => {
-    e.preventDefault();
-
-    try {
-      const createdYouths: Youth[] = [];
-
-      for (const youth of newYouths) {
-        const childId = await createYouth(youth);
-        const data = await apiFetch(`${YOUTH_URL}/${childId}`);
-        createdYouths.push(data.child);
-      }
-
-      await editHousehold(houseHoldID, { children: createdYouths });
-
-      alert("Registration completed successfully!");
-      setNewYouths([{ firstName: "", lastName: "", age: 0, signedIn: false }]);
-      setSelectedHousehold(null);
-
-      await fetchYouths();
-      await fetchHouseholds();
-    } catch (error) {
-      console.error(error);
-      alert("Registration failed.");
-    }
-  };
-
-  const addYouth = () => {
-    setNewYouths((prev) => [
-      ...prev,
-      { firstName: "", lastName: "", age: 0, signedIn: false },
-    ]);
-  };
-
-  const updateYouth = <K extends keyof Omit<Youth, "_id">>(
-    index: number,
-    field: K,
-    value: Omit<Youth, "_id">[K]
-  ) => {
-    setNewYouths((prev) => {
-      const copy = [...prev];
-      copy[index] = { ...copy[index], [field]: value };
-      return copy;
-    });
-  };
-
-  const removeYouth = (indexOrId: number | string) => {
-    setNewYouths((prev) =>
-      prev.filter((y, i) =>
-        typeof indexOrId === "number"
-          ? i !== indexOrId
-          : (y as Youth & { _id?: string })._id !== indexOrId
-      )
-    );
-  };
+  function refresh() {
+    setLoading(true);
+    setError("");
+    setRevision((prev) => prev + 1);
+  }
 
   useEffect(() => {
     if (!ministry) return;
-    fetchYouths();
-    fetchHouseholds();
-  }, [ministry]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const url = `/api/${ministry}`;
 
-  const filteredYouths = youths.filter((y) => {
-  const matchesSearch = `${y.firstName} ${y.lastName}`
-    .toLowerCase()
-    .includes(searchTerm.toLowerCase());
+    Promise.all([
+      apiFetch(`${url}?ministry=${ministry}`, { signal }),
+      apiFetch(`${url}/household?ministry=${ministry}`, { signal }),
+    ]).then(([roster, families]) => {
+      if (signal.aborted) return;
+      setYouths(roster.children.filter((child: Youth) => child.ministry === ministry));
+      setHouseholds(families.households.filter((family: HouseHold) => family.ministry === ministry));
+    }).catch((err) => {
+      if (!signal.aborted) setError(err instanceof Error ? err.message : "Failed to load roster.");
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
 
-  const matchesFilter =
-    filterMode === "default"
-      ? true
-      : filterMode === "signedIn"
-      ? !y.signedIn
-      : y.signedIn;
+    return () => controller.abort();
+  }, [ministry, revision]);
 
-  return matchesSearch && matchesFilter && y.ministry === ministry;
-});
+  async function updateAttendance(youth: Youth, signIn: boolean) {
+    try {
+      await apiFetch(signIn ? "/api/log/signin" : "/api/log/signout", {
+        method: signIn ? "POST" : "PUT",
+        body: JSON.stringify({ childId: youth._id }),
+      });
+      setNotice("");
+      refresh();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to update attendance.");
+    }
+  }
 
-  const groupedByCell = Array.from(
-    new Set(filteredYouths.map((y) => y.cell))
-  ).map((cellName) => ({
-    cell: cellName,
-    youths: filteredYouths.filter((y) => y.cell === cellName),
-  }));
+  function reviewFamily(family: HouseHold) {
+    // Always review the full family, even when the current view is filtered.
+    const members = youths.filter((child) => belongsTo(family, child));
+    const shared = members.filter((child) =>
+      households.some((other) => other._id !== family._id && belongsTo(other, child))
+    );
+    setTarget({ kind: "family", family, shared, removing: members.filter((child) => !shared.includes(child)) });
+  }
 
-    const childMatchesYouth = (child: any, youthId?: string) => {
-    if (!child || !youthId) return false;
-    if (typeof child === "string") return child === youthId;
-    if (typeof child === "object" && child._id) return child._id === youthId;
-    return false;
+  const actions = {
+    onSignIn: (youth: Youth) => updateAttendance(youth, true),
+    onSignOut: (youth: Youth) => updateAttendance(youth, false),
+    onRemove: managing ? (child: Youth) => setTarget({ kind: "child", child }) : undefined,
   };
 
-  const groupedByHouseHold = households
-    .filter((h) => !h.ministry || h.ministry === ministry)
-    .map((h) => ({
-      houseHold: h,
-      youths: filteredYouths.filter((y) =>
-        h.children?.some((c) => childMatchesYouth(c, y._id))
-      ),
-  }));
+  const term = searchTerm.trim().toLowerCase();
+  const visibleYouths = youths.filter((child) => {
+    if (child.ministry !== ministry || (!managing && child.oneTime && !child.signedIn)) return false;
+    if (filterMode === "signedIn") return !child.signedIn;
+    if (filterMode === "signedOut") return child.signedIn;
+    return true;
+  });
+  const filteredYouths = visibleYouths.filter((child) =>
+    `${child.firstName} ${child.lastName}`.toLowerCase().includes(term)
+  );
+
+  const groupedByCell = Array.from(new Set(filteredYouths.map((y) => y.cell || "Unassigned")))
+    .map((cell) => ({
+      cell,
+      youths: filteredYouths.filter((y) => (y.cell || "Unassigned") === cell),
+    }));
+
+  const groupedByHouseHold = viewMode === "houseHold" ? households.flatMap((houseHold) => {
+    const guardianMatch = `${houseHold.guardianFirstName} ${houseHold.guardianLastName}`
+      .toLowerCase().includes(term);
+    const children = (guardianMatch ? visibleYouths : filteredYouths)
+      .filter((child) => belongsTo(houseHold, child));
+    const showEmpty = managing && guardianMatch && filterMode === "default" && !houseHold.children.length;
+    return children.length || showEmpty ? [{ houseHold, youths: children }] : [];
+  }) : [];
 
   return (
-    <main className="min-h-screen bg-gray-900 text-gray-100 flex flex-col items-center p-12">
-      <div className="w-full max-w-6xl mx-auto px-4">
+    <main className="min-h-screen bg-gray-900 text-gray-100 flex flex-col items-center px-3 py-8 sm:p-12">
+      <div className="w-full max-w-6xl mx-auto">
         <h3 className="text-2xl font-semibold mb-6 text-center">
           Grace Connect {ministry === "youth" ? "Youth" : "Sunday School"} Dashboard
         </h3>
 
-        <Input
-          placeholder="Search youth..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="mb-4"
-          isClearable
-          onClear={() => setSearchTerm("")}
-        />
-
-        <div className="flex justify-center gap-2 mb-4">
-          <Button
-            variant={viewMode === "default" ? "solid" : "flat"}
-            onPress={() => setViewMode("default")}
-          >
-            Default
-          </Button>
-          <Button
-            variant={viewMode === "cell" ? "solid" : "flat"}
-            onPress={() => setViewMode("cell")}
-          >
-            Cell
-          </Button>
-          <Button
-            variant={viewMode === "houseHold" ? "solid" : "flat"}
-            onPress={() => setViewMode("houseHold")}
-          >
-            Household
-          </Button>
-        </div>
-
-        <div className="flex justify-center gap-2 mb-4">
-          <Button
-            variant={filterMode === "default" ? "solid" : "flat"}
-            onPress={() => setFilterMode("default")}
-          >
-            Default
-          </Button>
-          <Button
-            variant={filterMode === "signedIn" ? "solid" : "flat"}
-            onPress={() => setFilterMode("signedIn")}
-          >
-            Sign In
-          </Button>
-          <Button
-            variant={filterMode === "signedOut" ? "solid" : "flat"}
-            onPress={() => setFilterMode("signedOut")}
-          >
-            Sign Out
-          </Button>
-        </div>
-
-        {viewMode === "default" && (
-          <Allview
-            filteredYouths={filteredYouths}
-            handleSignIn={handleSignIn}
-            handleSignOut={handleSignOut}
-            editMode={editMode}
-            setSelected={() => {}}
-            removeYouth={removeYouth}
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <Input
+            aria-label="Search roster"
+            placeholder={viewMode === "houseHold" ? "Search child or guardian..." : "Search child..."}
+            value={searchTerm}
+            onValueChange={setSearchTerm}
+            className="min-w-48 flex-1"
+            isClearable
+            onClear={() => setSearchTerm("")}
           />
+          {isAdmin && (
+            <Button
+              color={managing ? "primary" : "default"}
+              aria-pressed={managing}
+              onPress={() => {
+                setManageMode(!managing);
+                setNotice("");
+                setFilterMode("default");
+              }}
+            >
+              {managing ? "Done" : "Manage roster"}
+            </Button>
+          )}
+        </div>
+        {managing && (
+          <p className="text-center text-sm text-gray-300 mb-4">
+            Remove a child in any view. Choose Household to remove a family.
+          </p>
         )}
 
-        {viewMode === "cell" && (
-          <Cellview
-            groupedByCell={groupedByCell}
-            handleSignIn={handleSignIn}
-            handleSignOut={handleSignOut}
-            editMode={editMode}
-            setSelected={() => {}}
-            removeYouth={removeYouth}
-          />
+        <div className="flex flex-wrap justify-center gap-2 mb-4">
+          {(["default", "cell", "houseHold"] as const).map((mode) => (
+            <Button
+              key={mode}
+              aria-pressed={viewMode === mode}
+              className={viewMode === mode ? "bg-blue-600 text-white" : "bg-gray-700 text-gray-100"}
+              onPress={() => setViewMode(mode)}
+            >
+              {{ default: "Default", cell: "Cell", houseHold: "Household" }[mode]}
+            </Button>
+          ))}
+        </div>
+
+        {!managing && (
+          <div className="flex flex-wrap justify-center gap-2 mb-4">
+            {(["default", "signedIn", "signedOut"] as const).map((mode) => (
+              <Button
+                key={mode}
+                aria-pressed={filterMode === mode}
+                className={filterMode === mode ? "bg-blue-600 text-white" : "bg-gray-700 text-gray-100"}
+                onPress={() => setFilterMode(mode)}
+              >
+                {{ default: "Default", signedIn: "Sign In", signedOut: "Sign Out" }[mode]}
+              </Button>
+            ))}
+          </div>
         )}
 
-        {viewMode === "houseHold" && (
+        {notice && <p role="status" className="text-center text-green-300 mb-4">{notice}</p>}
+        {loading ? (
+          <p role="status" className="text-center">Loading roster…</p>
+        ) : error ? (
+          <div role="alert" className="text-center space-y-3">
+            <p className="text-red-300">{error}</p>
+            <Button onPress={refresh}>Try again</Button>
+          </div>
+        ) : viewMode === "default" ? (
+          <AllView filteredYouths={filteredYouths} {...actions} />
+        ) : viewMode === "cell" ? (
+          <CellView groupedByCell={groupedByCell} {...actions} />
+        ) : (
           <HouseHoldView
             groupedByHouseHold={groupedByHouseHold}
-            handleSignIn={handleSignIn}
-            handleSignOut={handleSignOut}
-            selectedHousehold={selectedHousehold}
-            newYouths={newYouths}
-            updateYouth={updateYouth}
-            handleSubmit={handleSubmit}
-            removeYouth={removeYouth}
-            addYouth={addYouth}
-            editMode={editMode}
-            removeHouseHold={async (id: string) => {
-              await apiFetch(`${HOUSEHOLD_URL}/${id}`, { method: "DELETE" });
-              await fetchHouseholds();
+            onRemoveFamily={managing ? reviewFamily : undefined}
+            {...actions}
+          />
+        )}
+
+        {managing && target && ministry && (
+          <RemovalDialog
+            ministry={ministry}
+            target={target}
+            onCancel={() => setTarget(null)}
+            onSuccess={(message) => {
+              setTarget(null);
+              setNotice(message);
+              refresh();
             }}
           />
         )}

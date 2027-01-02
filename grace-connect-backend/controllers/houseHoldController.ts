@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import houseHoldSchema from "../models/houseHoldModel";
+import childSchema from "../models/childModel";
 
+const Child = mongoose.models.Child || mongoose.model("Child", childSchema);
 const HouseHold =
   mongoose.models.HouseHold ||
   mongoose.model("HouseHold", houseHoldSchema);
@@ -34,6 +36,7 @@ export const houseHoldController = {
 
       // Find existing household WITH SAME MINISTRY
       const existing = await HouseHold.findOne({
+        archivedAt: null,
         guardianFirstName,
         guardianLastName,
         email,
@@ -42,8 +45,8 @@ export const houseHoldController = {
       });
 
       if (existing) {
-        const updatedExisting = await HouseHold.findByIdAndUpdate(
-          existing._id,
+        const updatedExisting = await HouseHold.findOneAndUpdate(
+          { _id: existing._id, archivedAt: null },
           {
             $addToSet: { children: { $each: children } },
             $set: {
@@ -54,6 +57,10 @@ export const houseHoldController = {
           },
           { new: true }
         );
+
+        if (!updatedExisting) {
+          return res.status(409).json({ success: false, error: "Family changed during registration" });
+        }
 
         return res.status(200).json({
           success: true,
@@ -104,10 +111,11 @@ export const houseHoldController = {
         });
       }
 
-      const houseHolds = await HouseHold.find({ ministry }).populate(
-        "children",
-        "firstName lastName age cell signedIn ministry"
-      );
+      const houseHolds = await HouseHold.find({ ministry, archivedAt: null }).populate({
+        path: "children",
+        match: { ministry, archivedAt: null },
+        select: "firstName lastName age cell signedIn ministry",
+      });
 
       return res.status(200).json({
         success: true,
@@ -131,14 +139,12 @@ export const houseHoldController = {
         secondaryGuardianFirstName,
         secondaryGuardianLastName,
         secondaryGuardianPhone,
-        ...otherUpdates
       } = req.body;
 
-      const updateQuery: any = {
-        $set: {
-          ...otherUpdates,
-        },
-      };
+      const updateQuery: any = { $set: {} };
+      for (const field of ["guardianFirstName", "guardianLastName", "email", "phone"]) {
+        if (req.body[field] !== undefined) updateQuery.$set[field] = req.body[field];
+      }
 
       if (secondaryGuardianFirstName !== undefined) {
         updateQuery.$set.secondaryGuardianFirstName = secondaryGuardianFirstName || "";
@@ -156,7 +162,7 @@ export const houseHoldController = {
         updateQuery.$addToSet = { children: { $each: children } };
       }
 
-      const updatedHouseHold = await HouseHold.findByIdAndUpdate(_id, updateQuery, {
+      const updatedHouseHold = await HouseHold.findOneAndUpdate({ _id, archivedAt: null }, updateQuery, {
         new: true,
       });
 
@@ -186,20 +192,39 @@ export const houseHoldController = {
     try {
       const { _id } = req.params;
 
-      const deleted = await HouseHold.findByIdAndDelete(_id);
-
-      if (!deleted) {
-        return res.status(404).json({
-          success: false,
-          error: "Household not found",
-        });
+      const { ministry, childIds } = req.body ?? {};
+      if (!mongoose.isObjectIdOrHexString(_id) || !["youth", "sundayschool"].includes(ministry) ||
+          !Array.isArray(childIds) || !childIds.every((id) => mongoose.isObjectIdOrHexString(id))) {
+        return res.status(400).json({ success: false, error: "Invalid family, ministry or child list" });
       }
 
-      return res.status(200).json({
-        success: true,
-        message: "Household deleted",
-        _id,
+      const result = await mongoose.connection.transaction(async (session) => {
+        const family = await HouseHold.findOne({ _id, ministry, archivedAt: null }).session(session);
+        if (!family) return { status: 404, error: "Family not found" };
+
+        const shared = await HouseHold.distinct("children", {
+          _id: { $ne: _id }, archivedAt: null, children: { $in: family.children },
+        }).session(session);
+        const children = await Child.find({
+          _id: { $in: family.children, $nin: shared }, ministry, archivedAt: null,
+        }).select("signedIn").session(session);
+
+        // A registration or another administrator may have changed the family since confirmation.
+        const ids = children.map((child) => String(child._id));
+        if (ids.length !== childIds.length || ids.some((id) => !childIds.includes(id))) {
+          return { status: 409, error: "Family members changed. Refresh the dashboard and review the family again." };
+        }
+        if (children.some((child) => child.signedIn)) {
+          return { status: 409, error: "Sign out the children being removed first." };
+        }
+
+        const archivedAt = new Date();
+        await Child.updateMany({ _id: { $in: ids } }, { $set: { archivedAt } }, { session });
+        family.archivedAt = archivedAt;
+        await family.save({ session });
       });
+      if (result) return res.status(result.status).json({ success: false, error: result.error });
+      return res.json({ success: true, _id });
     } catch (error) {
       console.error("Error deleting household:", error);
       return res.status(500).json({

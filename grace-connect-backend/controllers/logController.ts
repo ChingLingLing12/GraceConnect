@@ -17,7 +17,7 @@ const logController = {
         });
       }
 
-      const child = await Child.findById(childId);
+      const child = await Child.findOne({ _id: childId, archivedAt: null });
 
       if (!child) {
         return res.status(404).json({
@@ -46,11 +46,16 @@ const logController = {
         signOutTime: null,
       });
 
-      await Child.findByIdAndUpdate(childId, {
+      const updated = await Child.findOneAndUpdate({ _id: childId, archivedAt: null }, {
         signedIn: true,
         lastSignedIn: now.toLocaleString(),
         $push: { records: newLog._id },
       });
+      if (!updated) {
+        // The child was removed between the roster check and the sign-in.
+        await Log.deleteOne({ _id: newLog._id });
+        return res.status(404).json({ success: false, error: "Child not found" });
+      }
 
       res.status(201).json({
         success: true,
@@ -76,7 +81,7 @@ const logController = {
         });
       }
 
-      const child = await Child.findById(childId);
+      const child = await Child.findOne({ _id: childId, archivedAt: null });
 
       if (!child) {
         return res.status(404).json({

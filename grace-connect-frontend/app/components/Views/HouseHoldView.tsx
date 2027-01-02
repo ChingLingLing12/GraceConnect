@@ -2,173 +2,82 @@
 
 import { useState } from "react";
 import { Button, Card, CardBody, CardHeader } from "@heroui/react";
-import YouthCard from "../YouthCard";
+import { HouseHold, RosterActions, Youth } from "../../models";
+import AllView from "./AllView";
 
-export default function Householdview({
-    groupedByHouseHold,
-    handleSignIn,
-    handleSignOut,
-    selectedHousehold,
-    newYouths,
-    updateYouth,
-    handleSubmit,
-    removeYouth,
-    addYouth,
-    editMode,
-    setSelected,
-    removeHouseHold,
-    }: any) {
-    const [showDetails, setShowDetails] = useState<string | null>(null);
+type Props = RosterActions & {
+  groupedByHouseHold: { houseHold: HouseHold; youths: Youth[] }[];
+  onRemoveFamily?: (family: HouseHold) => void;
+};
 
-    return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
-        {groupedByHouseHold.length === 0 && (
-            <div className="col-span-2">
-            <p className="text-center text-gray-500">
-                No households found. Check console for API response.
-            </p>
-            </div>
-        )}
-    
-       {groupedByHouseHold.map(({ houseHold, youths }: any) => {
-            const filteredYouths = youths.filter(
-                (y: any) => !y.oneTime || (y.oneTime && y.signedIn)
-            );
+export default function HouseHoldView({ groupedByHouseHold, onRemoveFamily, ...actions }: Props) {
+  const [showDetails, setShowDetails] = useState<string | null>(null);
 
-            // ✅ HIDE household if no visible youths
-            if (filteredYouths.length === 0) return null;
-            return (
-            <Card
-                key={houseHold._id}
-                className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-md flex flex-col max-h-[600px]"
-            >
-                {/* HEADER */}
-                <CardHeader
-                className="relative text-lg font-semibold text-white border-b border-zinc-700 px-4 py-3 flex-none cursor-pointer"
-                onClick={() =>
-                    setShowDetails((prev) =>
-                    prev === houseHold._id ? null : houseHold._id
-                    )
-                }
+  if (!groupedByHouseHold.length) {
+    return <p className="text-center text-gray-400">No matching families found.</p>;
+  }
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-start">
+      {groupedByHouseHold.map(({ houseHold, youths }) => {
+        const expanded = showDetails === houseHold._id;
+        const guardian = `${houseHold.guardianFirstName} ${houseHold.guardianLastName}`;
+        const secondary = [houseHold.secondaryGuardianFirstName, houseHold.secondaryGuardianLastName]
+          .filter(Boolean).join(" ");
+
+        return (
+          <Card key={houseHold._id} className="bg-zinc-900 border border-zinc-700 rounded-2xl shadow-md">
+            <CardHeader className="flex flex-wrap justify-between gap-2 text-white border-b border-zinc-700 px-4 py-3">
+              <button
+                type="button"
+                className="text-left text-lg font-semibold flex-1"
+                aria-expanded={expanded}
+                onClick={() => setShowDetails(expanded ? null : houseHold._id)}
+              >
+                {houseHold.guardianLastName} Family ({houseHold.guardianFirstName}) {expanded ? "▴" : "▾"}
+              </button>
+              {onRemoveFamily && (
+                <Button
+                  color="danger"
+                  variant="bordered"
+                  className="border-rose-400 text-rose-300"
+                  aria-label={`Remove family of ${guardian}`}
+                  onPress={() => onRemoveFamily(houseHold)}
                 >
-                <div className="flex justify-between items-center w-full">
-                    {/* DELETE */}
-                    {editMode && (
-                    <Button
-                        color="danger"
-                        className="absolute left-0 top-0 bottom-0 h-[64px] w-[50px] p-0"
-                        onPress={(e) => removeHouseHold(houseHold._id)}
-                    >
-                        DELETE
-                    </Button>
-                    )}
+                  Remove family
+                </Button>
+              )}
+            </CardHeader>
 
-                    {/* TITLE */}
-                    <div className="pl-20 flex items-center gap-2">
-                    {houseHold.guardianLastName} Family (
-                    {houseHold.guardianFirstName})
-                    <span
-                        className={`transition-transform text-sm ${
-                        showDetails === houseHold._id ? "rotate-180" : ""
-                        }`}
-                    >
-                        ▾
-                    </span>
-                    </div>
-
-                    {/* EDIT */}
-                    {editMode && (
-                    <Button className="ml-4" onPress={() => setSelected(houseHold)}>
-                        Edit
-                    </Button>
-                    )}
+            {expanded && (
+              <div className="px-6 py-3 text-sm text-gray-200 border-b border-zinc-700 space-y-2 break-words">
+                <div>
+                  <p className="font-semibold text-white">Primary Guardian</p>
+                  <p>{guardian}</p>
+                  <p><strong>Phone:</strong> {houseHold.phone}</p>
+                  <p><strong>Email:</strong> {houseHold.email}</p>
                 </div>
-                </CardHeader>
-
-                {/* DETAILS */}
-                {showDetails === houseHold._id && (
-                <div className="px-6 py-3 text-sm text-gray-200 border-b border-zinc-700 bg-zinc-800/40 space-y-2">
-
-                    {/* PRIMARY GUARDIAN */}
-                    <div>
-                    <p className="font-semibold text-white">Primary Guardian</p>
-                    <p>
-                        {houseHold.guardianFirstName} {houseHold.guardianLastName}
-                    </p>
-                    <p>
-                        <strong>Phone:</strong> {houseHold.phone}
-                    </p>
-                    <p>
-                        <strong>Email:</strong> {houseHold.email}
-                    </p>
-                    </div>
-
-                    {/* SECONDARY GUARDIAN (ONLY IF EXISTS) */}
-                    {(houseHold.secondaryGuardianFirstName ||
-                    houseHold.secondaryGuardianLastName ||
-                    houseHold.secondaryGuardianPhone) && (
-                    <div className="pt-2 border-t border-zinc-700">
-                        <p className="font-semibold text-white">Secondary Guardian</p>
-
-                        <p>
-                        {[
-                            houseHold.secondaryGuardianFirstName,
-                            houseHold.secondaryGuardianLastName,
-                        ]
-                            .filter(Boolean)
-                            .join(" ")}
-                        </p>
-
-                        {houseHold.secondaryGuardianPhone && (
-                        <p>
-                            <strong>Phone:</strong> {houseHold.secondaryGuardianPhone}
-                        </p>
-                        )}
-                    </div>
+                {(secondary || houseHold.secondaryGuardianPhone) && (
+                  <div className="pt-2 border-t border-zinc-700">
+                    <p className="font-semibold text-white">Secondary Guardian</p>
+                    <p>{secondary}</p>
+                    {houseHold.secondaryGuardianPhone && (
+                      <p><strong>Phone:</strong> {houseHold.secondaryGuardianPhone}</p>
                     )}
-                </div>
+                  </div>
                 )}
-                {/* BODY */}
-                <CardBody className="px-4 py-4 overflow-y-auto flex-1 space-y-4">
-                {filteredYouths.length > 0 ? (
-                    filteredYouths.map((y: any, i: any) => (
-                    <div key={y._id || i} className="rounded-xl overflow-hidden">
-                        <YouthCard
-                        youth={y}
-                        onSignIn={handleSignIn}
-                        onSignOut={handleSignOut}
-                        editMode={editMode}
-                        setSelected={setSelected}
-                        removeYouth={removeYouth}
-                        />
-                    </div>
-                    ))
-                ) : (
-                    <p className="text-sm text-gray-500 italic text-center py-6">
-                    No youths in this household.
-                    </p>
-                )}
-
-                {/* ADD CHILD FORM */}
-                {selectedHousehold === houseHold._id && (
-                    <form
-                    onSubmit={(e) => handleSubmit(houseHold._id, e)}
-                    className="flex flex-wrap gap-4 justify-center p-4"
-                    >
-                    {/* Form fields remain unchanged */}
-                    </form>
-                )}
-                </CardBody>
-
-                {/* FOOTER */}
-                {editMode && (
-                <div className="p-4 flex-none">
-                    <Button onPress={() => addYouth(houseHold._id)}>Add Child</Button>
-                </div>
-                )}
-            </Card>
-            );
-        })}
-        </div>
-    );
+              </div>
+            )}
+            <CardBody className="p-4 max-h-[500px] overflow-y-auto">
+              {youths.length ? (
+                <AllView filteredYouths={youths} {...actions} />
+              ) : (
+                <p className="text-sm text-gray-400 text-center">No children in this family.</p>
+              )}
+            </CardBody>
+          </Card>
+        );
+      })}
+    </div>
+  );
 }

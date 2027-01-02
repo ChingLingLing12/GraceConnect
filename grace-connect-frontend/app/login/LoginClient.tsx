@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { saveToken } from "../context/AuthContext";
 
 export default function LoginClient() {
   const searchParams = useSearchParams();
@@ -52,7 +53,7 @@ export default function LoginClient() {
 
       // Store token safely
       if (data?.token) {
-        localStorage.setItem("token", data.token);
+        saveToken(data.token);
       }
 
       // Redirect safely
@@ -62,8 +63,8 @@ export default function LoginClient() {
         router.push("/");
       }
 
-    } catch (err: any) {
-      setError(err.message || "Something went wrong.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setLoading(false);
     }

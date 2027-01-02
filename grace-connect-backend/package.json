@@ -18,6 +18,7 @@
     "typescript": "^5.9.3"
   },
   "scripts": {
+    "test": "node --test -r ts-node/register tests/removal.test.cjs",
     "build": "tsc",
     "start": "node dist/app.js",
     "dev": "ts-node app.ts",

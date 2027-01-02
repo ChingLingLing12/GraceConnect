@@ -32,7 +32,7 @@ export interface Youth {
   firstName: string;
   lastName: string;
   signedIn: boolean;
-  age: Number;
+  age: number;
   cell?: string;
   lastSignedIn?: string;
   lastSignedOut?: string;
@@ -54,10 +54,10 @@ export interface YouthCardProps {
   youth: Youth;
   onSignIn: (youth: Youth) => void;
   onSignOut: (youth: Youth) => void;
-  editMode: boolean;
-  setSelected: (Youth: Youth) => void;
-  removeYouth: (id: string) => void;
+  onRemove?: (youth: Youth) => void;
 }
+
+export type RosterActions = Omit<YouthCardProps, "youth">;
 
 export const sampleYouth: Youth[] = [
     {   _id: "222",
