@@ -13,6 +13,16 @@ docker compose up -d --build
 to close run:
 docker compose down
 
+## Updating the reverse proxy
+
+Compose mounts `nginx/default.conf` into the proxy. After pulling configuration changes, test and reload the running proxy from the project directory.
+
+```sh
+docker compose exec -T nginx nginx -t && docker compose exec -T nginx nginx -s reload
+```
+
+Nginx 1.27.3 or newer uses Docker DNS to refresh the frontend and backend service addresses after container replacements. If a 502 persists, check `docker compose ps -a` and `docker compose logs --tail=30 nginx frontend backend` on the server.
+
 ## Admin roster management
 
 In either ministry, open **Dashboard → Manage roster**. Use the orange pencil to edit a child in any view or a family's guardian details in **Household**. Choose **Save** to apply changes or **Cancel** to discard them. The red trash icon opens a confirmation before removal. Select **Done** to return to attendance.
