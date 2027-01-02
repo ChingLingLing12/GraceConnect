@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import childSchema from "../models/childModel";
+import childSchema, { yearGroups } from "../models/childModel";
 import houseHoldSchema from "../models/houseHoldModel";
 
 const HouseHold = mongoose.models.HouseHold || mongoose.model("HouseHold", houseHoldSchema);
@@ -146,46 +146,47 @@ export const childController = {
   editChild: async (req: any, res: any) => {
     try {
       const { _id } = req.params;
-      const updates = req.body;
-
-      const updateQuery: any = {};
-
-      if ("firstName" in updates) updateQuery.firstName = updates.firstName;
-      if ("lastName" in updates) updateQuery.lastName = updates.lastName;
-      if ("age" in updates) updateQuery.age = updates.age;
-      if ("cell" in updates) updateQuery.cell = updates.cell;
-      if ("oneTime" in updates) updateQuery.oneTime = updates.oneTime;
-
-      if (
-        "ministry" in updates &&
-        ["youth", "sundayschool"].includes(updates.ministry)
-      ) {
-        updateQuery.ministry = updates.ministry;
+      const ministry: string = req.params.ministry;
+      if (!mongoose.isObjectIdOrHexString(_id) || (ministry !== "youth" && ministry !== "sundayschool")) {
+        return res.status(400).json({ success: false, error: "Invalid child ID or ministry" });
       }
 
-      if ("signedIn" in updates) {
-        updateQuery.signedIn = updates.signedIn;
+      const updates = req.body ?? {};
+      const changes: Record<string, string | number | boolean> = {};
+      for (const field of ["firstName", "lastName"]) {
+        if (updates[field] === undefined) continue;
+        if (typeof updates[field] !== "string" || !updates[field].trim()) {
+          return res.status(400).json({ success: false, error: "First and last names are required." });
+        }
+        changes[field] = updates[field].trim();
+      }
+      if (updates.age !== undefined) {
+        if (!Number.isSafeInteger(updates.age) || updates.age < 0) {
+          return res.status(400).json({ success: false, error: "Age must be a non-negative whole number." });
+        }
+        changes.age = updates.age;
+      }
+      if (updates.cell !== undefined) {
+        if (!yearGroups[ministry].includes(updates.cell)) {
+          return res.status(400).json({ success: false, error: "Choose a year group for this ministry." });
+        }
+        changes.cell = updates.cell;
+      }
+      if (updates.oneTime !== undefined) {
+        if (typeof updates.oneTime !== "boolean") {
+          return res.status(400).json({ success: false, error: "Invalid one-time registration setting." });
+        }
+        changes.oneTime = updates.oneTime;
+      }
+      if (!Object.keys(changes).length) {
+        return res.status(400).json({ success: false, error: "No child details to update." });
       }
 
-      if ("lastSignedIn" in updates) {
-        updateQuery.lastSignedIn = updates.lastSignedIn;
-      }
-
-      if ("lastSignedOut" in updates) {
-        updateQuery.lastSignedOut = updates.lastSignedOut;
-      }
-
-      if (updates.records) {
-        updateQuery.$push = {
-          records: updates.records,
-        };
-      }
-
-      const updatedChild = await Child.findOneAndUpdate({ _id, archivedAt: null }, updateQuery, {
-        new: true,
-      })
-        .populate("records")
-        .lean();
+      const updatedChild = await Child.findOneAndUpdate(
+        { _id, ministry, archivedAt: null },
+        { $set: changes },
+        { new: true, runValidators: true }
+      ).populate("records").lean();
 
       if (!updatedChild) {
         return res.status(404).json({

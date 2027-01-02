@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Input, Button } from "@heroui/react";
-import { HouseHold, Youth } from "../models";
+import { HouseHold, RosterActions, Youth } from "../models";
+import RosterDialog, { RosterForm } from "../components/RosterDialog";
 import AllView from "../components/Views/AllView";
 import CellView from "../components/Views/CellView";
 import HouseHoldView from "../components/Views/HouseHoldView";
@@ -26,7 +27,7 @@ export default function Dashboard({ ministry }: Props) {
   const [youths, setYouths] = useState<Youth[]>([]);
   const [households, setHouseholds] = useState<HouseHold[]>([]);
   const [manageMode, setManageMode] = useState(false);
-  const [target, setTarget] = useState<Removal | null>(null);
+  const [target, setTarget] = useState<Removal | RosterForm | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -85,10 +86,22 @@ export default function Dashboard({ ministry }: Props) {
     setTarget({ kind: "family", family, shared, removing: members.filter((child) => !shared.includes(child)) });
   }
 
-  const actions = {
+  function handleSuccess(message: string) {
+    if (target?.kind === "add" && searchTerm.trim()) {
+      // A search for a sibling would otherwise hide the new child.
+      setSearchTerm(`${target.family.guardianFirstName} ${target.family.guardianLastName}`);
+    }
+    setTarget(null);
+    setNotice(message);
+    refresh();
+  }
+
+  const actions: RosterActions = {
     onSignIn: (youth: Youth) => updateAttendance(youth, true),
     onSignOut: (youth: Youth) => updateAttendance(youth, false),
-    onRemove: managing ? (child: Youth) => setTarget({ kind: "child", child }) : undefined,
+    onManage: managing ? (action, child) => {
+      setTarget(action === "edit" ? { kind: "edit", record: child } : { kind: "child", child });
+    } : undefined,
   };
 
   const term = searchTerm.trim().toLowerCase();
@@ -126,6 +139,7 @@ export default function Dashboard({ ministry }: Props) {
 
         <div className="flex flex-wrap items-center gap-3 mb-4">
           <Input
+            id="roster-search"
             aria-label="Search roster"
             placeholder={viewMode === "houseHold" ? "Search child or guardian..." : "Search child..."}
             value={searchTerm}
@@ -150,7 +164,9 @@ export default function Dashboard({ ministry }: Props) {
         </div>
         {managing && (
           <p className="text-center text-sm text-gray-300 mb-4">
-            Remove a child in any view. Choose Household to remove a family.
+            {viewMode === "houseHold"
+              ? "Use the green plus to add a child to a family."
+              : "Edit or remove a child in any view. Choose Household to add a child or manage a family."}
           </p>
         )}
 
@@ -197,22 +213,31 @@ export default function Dashboard({ ministry }: Props) {
         ) : (
           <HouseHoldView
             groupedByHouseHold={groupedByHouseHold}
-            onRemoveFamily={managing ? reviewFamily : undefined}
+            onManageFamily={managing ? (action, family) => {
+              if (action === "add") setTarget({ kind: "add", family });
+              else if (action === "edit") setTarget({ kind: "edit", record: family });
+              else reviewFamily(family);
+            } : undefined}
             {...actions}
           />
         )}
 
         {managing && target && ministry && (
-          <RemovalDialog
-            ministry={ministry}
-            target={target}
-            onCancel={() => setTarget(null)}
-            onSuccess={(message) => {
-              setTarget(null);
-              setNotice(message);
-              refresh();
-            }}
-          />
+          target.kind === "edit" || target.kind === "add" ? (
+            <RosterDialog
+              ministry={ministry}
+              target={target}
+              onCancel={() => setTarget(null)}
+              onSuccess={handleSuccess}
+            />
+          ) : (
+            <RemovalDialog
+              ministry={ministry}
+              target={target}
+              onCancel={() => setTarget(null)}
+              onSuccess={handleSuccess}
+            />
+          )
         )}
       </div>
     </main>

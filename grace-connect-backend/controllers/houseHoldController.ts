@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
+import type { Request, Response } from "express";
 import houseHoldSchema from "../models/houseHoldModel";
-import childSchema from "../models/childModel";
+import childSchema, { yearGroups } from "../models/childModel";
 
 const Child = mongoose.models.Child || mongoose.model("Child", childSchema);
 const HouseHold =
@@ -23,73 +24,65 @@ export const houseHoldController = {
         secondaryGuardianPhone,
       } = req.body;
 
-      if (!ministry) {
-        return res.status(400).json({ success: false, error: "Ministry is required" });
+      if (!["youth", "sundayschool"].includes(ministry)) {
+        return res.status(400).json({ success: false, error: "Valid ministry is required" });
       }
 
-      if (!guardianFirstName || !guardianLastName || !email || !phone) {
+      if (![guardianFirstName, guardianLastName, email, phone].every(value => typeof value === "string" && value.trim())) {
         return res.status(400).json({
           success: false,
           error: "Primary guardian first name, last name, email, and phone are required",
         });
       }
 
-      // Find existing household WITH SAME MINISTRY
-      const existing = await HouseHold.findOne({
-        archivedAt: null,
-        guardianFirstName,
-        guardianLastName,
-        email,
-        phone,
-        ministry,
-      });
-
-      if (existing) {
-        const updatedExisting = await HouseHold.findOneAndUpdate(
-          { _id: existing._id, archivedAt: null },
-          {
-            $addToSet: { children: { $each: children } },
-            $set: {
-              secondaryGuardianFirstName: secondaryGuardianFirstName || "",
-              secondaryGuardianLastName: secondaryGuardianLastName || "",
-              secondaryGuardianPhone: secondaryGuardianPhone || "",
-            },
-          },
-          { new: true }
-        );
-
-        if (!updatedExisting) {
-          return res.status(409).json({ success: false, error: "Family changed during registration" });
-        }
-
-        return res.status(200).json({
-          success: true,
-          message: "Household already exists, children updated",
-          household: updatedExisting,
-          _id: existing._id,
-        });
+      if (!Array.isArray(children) || !children.every(id => mongoose.isObjectIdOrHexString(id))) {
+        return res.status(400).json({ success: false, error: "Invalid child IDs." });
       }
 
-      const newHouseHold = new HouseHold({
-        guardianFirstName,
-        guardianLastName,
-        email,
-        phone,
-        ministry,
-        children,
+      // Registration creates the children first, then assigns them to a household.
+      const childIds = [...new Set(children.map(id => id.toLowerCase()))];
+      const identity = { guardianFirstName, guardianLastName, email, phone, ministry };
+      const secondary = {
         secondaryGuardianFirstName: secondaryGuardianFirstName || "",
         secondaryGuardianLastName: secondaryGuardianLastName || "",
         secondaryGuardianPhone: secondaryGuardianPhone || "",
-      });
+      };
 
-      await newHouseHold.save();
+      const result = await mongoose.connection.transaction(async (session) => {
+        const existing = await HouseHold.findOne({ ...identity, archivedAt: null }).session(session);
+        if (childIds.length) {
+          const activeChildren = { _id: { $in: childIds }, ministry, archivedAt: null };
+          const count = await Child.countDocuments(activeChildren).session(session);
+          if (count !== childIds.length) {
+            return { status: 400, error: "All children must be active in this ministry." };
+          }
 
-      return res.status(201).json({
-        success: true,
-        message: "Household created successfully",
-        household: newHouseHold,
-        _id: newHouseHold._id,
+          const assigned = await HouseHold.exists({
+            archivedAt: null,
+            children: { $in: childIds },
+            ...(existing && { _id: { $ne: existing._id } }),
+          }).session(session);
+          if (assigned) {
+            return { status: 409, error: "A child already belongs to another household." };
+          }
+
+          // Concurrent registrations for the same child must conflict and recheck ownership.
+          await Child.updateMany(activeChildren, { $inc: { __v: 1 } }, { session });
+        }
+
+        const household = existing ?? new HouseHold(identity);
+        household.set(secondary);
+        household.children.addToSet(...childIds);
+        await household.save({ session });
+        return {
+          status: existing ? 200 : 201,
+          message: existing ? "Household already exists, children updated" : "Household created successfully",
+          household,
+          _id: household._id,
+        };
       });
+      const { status, ...data } = result;
+      return res.status(status).json({ success: status < 400, ...data });
     } catch (error) {
       console.error("Error creating household:", error);
       return res.status(500).json({
@@ -130,41 +123,84 @@ export const houseHoldController = {
     }
   },
 
+  addChild: async (req: Request, res: Response) => {
+    try {
+      const { _id, ministry } = req.params;
+      const { childId, firstName, lastName, age, cell } = req.body ?? {};
+      if (!mongoose.isObjectIdOrHexString(_id) || (ministry !== "youth" && ministry !== "sundayschool")) {
+        return res.status(400).json({ success: false, error: "Invalid household ID or ministry." });
+      }
+
+      if (childId !== undefined || req.body?._id !== undefined) {
+        return res.status(400).json({ success: false, error: "Only new children can be added." });
+      }
+      if (typeof firstName !== "string" || !firstName.trim() || typeof lastName !== "string" || !lastName.trim()) {
+        return res.status(400).json({ success: false, error: "Enter the child's first and last names." });
+      }
+      if (!Number.isSafeInteger(age) || age < 0) {
+        return res.status(400).json({ success: false, error: "Age must be a non-negative whole number." });
+      }
+      if (!yearGroups[ministry].includes(cell)) {
+        return res.status(400).json({ success: false, error: "Choose a year group for this ministry." });
+      }
+
+      const result = await mongoose.connection.transaction(async (session) => {
+        const family = await HouseHold.findOne({ _id, ministry, archivedAt: null }).session(session);
+        if (!family) return { status: 404, error: "Household not found." };
+
+        const child = await new Child({
+          firstName: firstName.trim(), lastName: lastName.trim(), age, cell,
+          ministry, signedIn: false, oneTime: false,
+        }).save({ session });
+
+        family.children.addToSet(child._id);
+        await family.save({ session });
+        return {
+          status: 201,
+          child: { _id: child._id, firstName: child.firstName, lastName: child.lastName },
+        };
+      });
+      const { status, ...data } = result;
+      return res.status(status).json({ success: status < 400, ...data });
+    } catch (error) {
+      console.error("Error adding child to household:", error);
+      return res.status(500).json({ success: false, error: "Failed to add the child to the household." });
+    }
+  },
+
   // ✅ EDIT
   editHouseHold: async (req: any, res: any) => {
     try {
       const { _id } = req.params;
-      const {
-        children,
-        secondaryGuardianFirstName,
-        secondaryGuardianLastName,
-        secondaryGuardianPhone,
-      } = req.body;
-
-      const updateQuery: any = { $set: {} };
-      for (const field of ["guardianFirstName", "guardianLastName", "email", "phone"]) {
-        if (req.body[field] !== undefined) updateQuery.$set[field] = req.body[field];
+      const updates = req.body ?? {};
+      const { ministry } = updates;
+      if (!mongoose.isObjectIdOrHexString(_id) || !["youth", "sundayschool"].includes(ministry)) {
+        return res.status(400).json({ success: false, error: "Invalid household ID or ministry" });
       }
 
-      if (secondaryGuardianFirstName !== undefined) {
-        updateQuery.$set.secondaryGuardianFirstName = secondaryGuardianFirstName || "";
+      const changes: Record<string, string> = {};
+      const required = ["guardianFirstName", "guardianLastName", "email", "phone"];
+      const optional = ["secondaryGuardianFirstName", "secondaryGuardianLastName", "secondaryGuardianPhone"];
+      for (const field of [...required, ...optional]) {
+        const value = updates[field];
+        if (value === undefined) continue;
+        if (typeof value !== "string" || (required.includes(field) && !value.trim())) {
+          return res.status(400).json({ success: false, error: "Enter valid guardian details." });
+        }
+        changes[field] = value.trim();
+      }
+      if (changes.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(changes.email)) {
+        return res.status(400).json({ success: false, error: "Enter a valid email address." });
+      }
+      if (!Object.keys(changes).length) {
+        return res.status(400).json({ success: false, error: "No household details to update." });
       }
 
-      if (secondaryGuardianLastName !== undefined) {
-        updateQuery.$set.secondaryGuardianLastName = secondaryGuardianLastName || "";
-      }
-
-      if (secondaryGuardianPhone !== undefined) {
-        updateQuery.$set.secondaryGuardianPhone = secondaryGuardianPhone || "";
-      }
-
-      if (children && Array.isArray(children) && children.length > 0) {
-        updateQuery.$addToSet = { children: { $each: children } };
-      }
-
-      const updatedHouseHold = await HouseHold.findOneAndUpdate({ _id, archivedAt: null }, updateQuery, {
-        new: true,
-      });
+      const updatedHouseHold = await HouseHold.findOneAndUpdate(
+        { _id, ministry, archivedAt: null },
+        { $set: changes },
+        { new: true, runValidators: true }
+      );
 
       if (!updatedHouseHold) {
         return res.status(404).json({

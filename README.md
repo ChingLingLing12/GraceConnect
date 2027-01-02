@@ -15,13 +15,14 @@ docker compose down
 
 ## Admin roster management
 
-In either ministry, open **Dashboard → Manage roster**. Choose **Remove child** in any view, or open **Household** and choose **Remove family**. Review the names before confirming. Select **Done** to return to attendance.
+In either ministry, open **Dashboard → Manage roster**. Use the orange pencil to edit a child in any view or a family's guardian details in **Household**. Choose **Save** to apply changes or **Cancel** to discard them. The red trash icon opens a confirmation before removal. Select **Done** to return to attendance.
 
+- In **Household**, use the green plus to register a new child in the selected family. New children start signed out. Each child can belong to only one active household.
 - Removing a child unlinks them from all active households. Empty families remain accessible in Manage roster.
-- Removing a family archives the family and its children, except for children linked to another active family.
+- Removing a family archives the family and its children. For older records already linked to multiple families, the child stays with the remaining family.
 - Sign out anyone leaving the roster first. Past attendance stays in Statistics. The database retains archived records, and the dashboard has no restore action.
 
-Deploy the API and frontend together. Rebuild the backend before running `npm start` because it loads compiled files from `dist`. The existing Docker build compiles both projects. Removals use transactions and require a MongoDB replica set such as Atlas. Existing records need no migration.
+Deploy the API and frontend together. Rebuild the backend before running `npm start` because it loads compiled files from `dist`. The existing Docker build compiles both projects. Registration, adding children and removals use transactions and require a MongoDB replica set such as Atlas. Existing records need no migration.
 
 ### Integration tests
 

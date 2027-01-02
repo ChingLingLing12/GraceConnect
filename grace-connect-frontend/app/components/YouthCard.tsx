@@ -2,12 +2,13 @@ import { Card, CardBody, Button } from "@heroui/react";
 import React from "react";
 import { YouthCardProps } from "../models";
 import { formatPerthDateTime } from "../utils/date";
+import RosterButtons from "./RosterButtons";
 
 const YouthCard: React.FC<YouthCardProps> = ({
   youth,
   onSignIn,
   onSignOut,
-  onRemove,
+  onManage,
 }) => {
 
   const latestTime =
@@ -46,16 +47,12 @@ const YouthCard: React.FC<YouthCardProps> = ({
 
         {/* RIGHT SIDE */}
         <div className="flex flex-row items-center gap-2">
-          {onRemove ? (
-            <Button
-              color="danger"
-              variant="flat"
-              className="bg-rose-950/50 text-rose-200"
-              aria-label={`Remove ${youth.firstName} ${youth.lastName}`}
-              onPress={() => onRemove(youth)}
-            >
-              Remove child
-            </Button>
+          {onManage ? (
+            <RosterButtons
+              label={`${youth.firstName} ${youth.lastName}`}
+              onEdit={() => onManage("edit", youth)}
+              onRemove={() => onManage("remove", youth)}
+            />
           ) : youth.signedIn ? (
             <Button
               color="danger"

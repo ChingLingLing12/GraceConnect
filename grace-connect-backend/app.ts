@@ -28,21 +28,21 @@ app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.post('/api/sundayschool', childController.createChild);
 app.post('/api/youth', childController.createChild);
-app.put('/api/sundayschool/:_id', childController.editChild);
-app.put('/api/youth/:_id', childController.editChild);
 app.post('/api/youth/household', houseHoldController.createHouseHold);
 app.post('/api/sundayschool/household', houseHoldController.createHouseHold);
-app.put('/api/household/:_id', houseHoldController.editHouseHold);
 
 app.use(protect); // everything below requires login
 
 app.get('/api/log', logController.getLogs);
 app.get('/api/youth/household', houseHoldController.getHouseHolds);
 app.get('/api/sundayschool/household', houseHoldController.getHouseHolds);
+app.post('/api/:ministry/household/:_id/children', requireAdmin, houseHoldController.addChild);
+app.put('/api/household/:_id', requireAdmin, houseHoldController.editHouseHold);
 app.delete('/api/household/:_id', requireAdmin, houseHoldController.deleteHouseHold);
 
 app.post("/api/log/signin", logController.signIn);
 app.put("/api/log/signout", logController.signOut);
+app.put('/api/:ministry/:_id', requireAdmin, childController.editChild);
 app.get('/api/youth', childController.getChildren);
 app.get('/api/sundayschool', childController.getChildren);
 app.delete('/api/:ministry/:_id', requireAdmin, childController.deleteChild);

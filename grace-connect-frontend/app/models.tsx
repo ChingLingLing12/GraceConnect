@@ -1,6 +1,7 @@
 export const YEAR_GROUPS_YOUTH = [
   "Year 7",
   "Year 8",
+  "Year 9",
   "Year 10",
   "Year 11",
   "Year 12"];
@@ -54,7 +55,7 @@ export interface YouthCardProps {
   youth: Youth;
   onSignIn: (youth: Youth) => void;
   onSignOut: (youth: Youth) => void;
-  onRemove?: (youth: Youth) => void;
+  onManage?: (action: "edit" | "remove", youth: Youth) => void;
 }
 
 export type RosterActions = Omit<YouthCardProps, "youth">;

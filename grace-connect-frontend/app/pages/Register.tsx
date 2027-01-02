@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Input, Button, Select, SelectItem, Switch } from "@heroui/react";
-import { HouseHold, Youth } from "../models";
+import { HouseHold, Youth, YEAR_GROUPS_YOUTH, YEAR_GROUPS_SUNDAY_SCHOOL } from "../models";
 import { apiFetch } from "../context/api";
 
 type Props = {
@@ -37,23 +37,7 @@ export default function RegisterForm({ ministry }: Props) {
     },
   ]);
 
-  const YEAR_GROUP_OPTIONS =
-    ministry === "youth"
-      ? [
-          "Year 7",
-          "Year 8",
-          "Year 9",
-          "Year 10",
-          "Year 11",
-          "Year 12",
-        ]
-      : [
-          "Little Light [Kindy to PP]",
-          "Little Candle [Y1-Y2]",
-          "Lighthouse [Y3-Y4]",
-          "Flame [Y5]",
-          "Torch Bearer [Y6 above]",
-        ];
+  const YEAR_GROUP_OPTIONS = ministry === "youth" ? YEAR_GROUPS_YOUTH : YEAR_GROUPS_SUNDAY_SCHOOL;
 
   const updateHouseHold = <K extends keyof Omit<HouseHold, "_id">>(
     field: K,

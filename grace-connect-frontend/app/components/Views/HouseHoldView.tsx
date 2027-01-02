@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, CardBody, CardHeader } from "@heroui/react";
+import { Card, CardBody, CardHeader } from "@heroui/react";
+import RosterButtons from "../RosterButtons";
 import { HouseHold, RosterActions, Youth } from "../../models";
 import AllView from "./AllView";
 
 type Props = RosterActions & {
   groupedByHouseHold: { houseHold: HouseHold; youths: Youth[] }[];
-  onRemoveFamily?: (family: HouseHold) => void;
+  onManageFamily?: (action: "add" | "edit" | "remove", family: HouseHold) => void;
 };
 
-export default function HouseHoldView({ groupedByHouseHold, onRemoveFamily, ...actions }: Props) {
+export default function HouseHoldView({ groupedByHouseHold, onManageFamily, ...actions }: Props) {
   const [showDetails, setShowDetails] = useState<string | null>(null);
 
   if (!groupedByHouseHold.length) {
@@ -36,16 +37,13 @@ export default function HouseHoldView({ groupedByHouseHold, onRemoveFamily, ...a
               >
                 {houseHold.guardianLastName} Family ({houseHold.guardianFirstName}) {expanded ? "▴" : "▾"}
               </button>
-              {onRemoveFamily && (
-                <Button
-                  color="danger"
-                  variant="bordered"
-                  className="border-rose-400 text-rose-300"
-                  aria-label={`Remove family of ${guardian}`}
-                  onPress={() => onRemoveFamily(houseHold)}
-                >
-                  Remove family
-                </Button>
+              {onManageFamily && (
+                <RosterButtons
+                  label={`household of ${guardian}`}
+                  onAddChild={() => onManageFamily("add", houseHold)}
+                  onEdit={() => onManageFamily("edit", houseHold)}
+                  onRemove={() => onManageFamily("remove", houseHold)}
+                />
               )}
             </CardHeader>
 
